@@ -267,29 +267,25 @@ public sealed class SimpleMarketBoardPlugin : IDalamudPlugin
         MainWindow.UpdateWorld();
     }
 
-    private bool windowHotkeyHandled = false;
+    private readonly Miosuke.UserActions.Shortcut windowShortcut = new();
     public void OnFrameUpdateWindow(IFramework framework)
     {
-        if (!Config.WindowHotkeyEnabled) return;
-        if (!Miosuke.UserActions.Hotkey.IsActive(Config.WindowHotkey, true))
-        {
-            windowHotkeyHandled = false;
-            return;
-        }
-
-        if (!windowHotkeyHandled)
-        {
-            if (Config.WindowHotkeyCanShow && !MainWindow.IsOpen)
+        windowShortcut.Update(
+            Config.WindowHotkeyEnabled,
+            Config.WindowHotkey,
+            WindowSystem,
+            () =>
             {
-                windowHotkeyHandled = true;
-                MainWindow.IsOpen = true;
-            }
-            else if (Config.WindowHotkeyCanHide && MainWindow.IsOpen)
-            {
-                windowHotkeyHandled = true;
-                MainWindow.IsOpen = false;
-            }
-        }
+                if (Config.WindowHotkeyCanShow && !MainWindow.IsOpen)
+                {
+                    MainWindow.IsOpen = true;
+                }
+                else if (Config.WindowHotkeyCanHide && MainWindow.IsOpen)
+                {
+                    MainWindow.IsOpen = false;
+                }
+            },
+            strict: true);
     }
 
     private bool searchHotkeyHandled = false;

@@ -242,7 +242,7 @@ public class ConfigWindow : Window, IDisposable
             P.Config.Save();
         }
         ImGuiComponents.HelpMarker(
-            "Enable: You can use a hotkey to show/hide the plugin window. Unlike the one above, this works in any situation."
+            "Enable: You can use a hotkey to show/hide the plugin window. Unlike the one above, this works in any situation, except while you are typing in the game chat or another plugin."
         );
         ImGui.SameLine();
         var WindowHotkey = P.Config.WindowHotkey;
