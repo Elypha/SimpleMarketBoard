@@ -17,8 +17,8 @@ namespace SimpleMarketBoard.Windows;
 
 public class ConfigWindow : Window, IDisposable
 {
-    private readonly HotkeyUi search_hotkey_helper;
-    private readonly HotkeyUi window_hotkey_helper;
+    private readonly HotkeyEditor search_hotkey_helper;
+    private readonly HotkeyEditor window_hotkey_helper;
     private string playerHomeWorldInput = "";
     private string newAdditionalTarget = "";
 
@@ -29,8 +29,8 @@ public class ConfigWindow : Window, IDisposable
         Size = new Vector2(450, 600);
         SizeCondition = ImGuiCond.FirstUseEver;
 
-        search_hotkey_helper = new HotkeyUi();
-        window_hotkey_helper = new HotkeyUi();
+        search_hotkey_helper = new HotkeyEditor();
+        window_hotkey_helper = new HotkeyEditor();
     }
 
     public override void PreDraw()
@@ -85,7 +85,7 @@ public class ConfigWindow : Window, IDisposable
             ImGui.Indent();
             ImGui.Text("1) Official Dalamud Server:");
             ImGui.SameLine();
-            Ui.TextUrlWithLabelButton("https://discord.com/invite/holdshift");
+            Ui.TextUrlWithInlineActionButtons("https://discord.com/invite/holdshift");
             ImGui.Indent();
             ImGui.Text("Goto: plugin-help-forum > Simple Market Board");
             ImGui.Unindent();
@@ -94,7 +94,7 @@ public class ConfigWindow : Window, IDisposable
 
             ImGui.Text("- GitHub Issues (if you want to keep track of the progress)");
             ImGui.Indent();
-            Ui.TextUrlWithLabelButton(github_issues_url);
+            Ui.TextUrlWithInlineActionButtons(github_issues_url);
             ImGui.Text("A more detailed guide is available there as well.");
             ImGui.Unindent();
         }
@@ -163,7 +163,7 @@ public class ConfigWindow : Window, IDisposable
         );
         ImGui.SameLine();
         var SearchHotkey = P.Config.SearchHotkey;
-        if (search_hotkey_helper.DrawConfigUi("SearchHotkey", ref SearchHotkey, 100))
+        if (search_hotkey_helper.Draw("SearchHotkey", ref SearchHotkey, 100).Changed)
         {
             P.Config.SearchHotkey = SearchHotkey;
             P.Config.Save();
@@ -246,7 +246,7 @@ public class ConfigWindow : Window, IDisposable
         );
         ImGui.SameLine();
         var WindowHotkey = P.Config.WindowHotkey;
-        if (window_hotkey_helper.DrawConfigUi("WindowHotkey", ref WindowHotkey, 100))
+        if (window_hotkey_helper.Draw("WindowHotkey", ref WindowHotkey, 100).Changed)
         {
             P.Config.WindowHotkey = WindowHotkey;
             P.Config.Save();

@@ -311,7 +311,7 @@ public class MainWindow : Window, IDisposable
 
         if (ImGui.ImageButton(CurrentItemIcon.GetWrapOrEmpty().Handle, new Vector2(40, 40), Vector2.Zero, Vector2.One, 2))
         {
-            if (Miosuke.Action.Hotkey.IsActive([VirtualKey.CONTROL], !P.Config.SearchHotkeyLoose))
+            if (Miosuke.UserActions.Hotkey.IsActive([VirtualKey.CONTROL], !P.Config.SearchHotkeyLoose))
             {
                 var clipboardItemId = ParseItemId(ImGui.GetClipboardText());
                 P.PriceChecker.DoCheckAsync(clipboardItemId);
@@ -381,7 +381,7 @@ public class MainWindow : Window, IDisposable
         ImGui.PushStyleColor(ImGuiCol.Text, _iconColour);
         if (ImGui.Button($"{(char)FontAwesomeIcon.Splotch}", new Vector2(size, size)))
         {
-            if (Miosuke.Action.Hotkey.IsActive([VirtualKey.CONTROL], !P.Config.SearchHotkeyLoose))
+            if (Miosuke.UserActions.Hotkey.IsActive([VirtualKey.CONTROL], !P.Config.SearchHotkeyLoose))
             {
                 P.Config.UniversalisHqOnly = !P.Config.UniversalisHqOnly;
             }
@@ -692,7 +692,7 @@ public class MainWindow : Window, IDisposable
         ImGui.PushFont(UiBuilder.IconFont);
         if (ImGui.Button($"{(char)FontAwesomeIcon.Trash}", new Vector2(P.Config.ButtonSizeOffset[0], ImGui.GetItemRectSize().Y)))
         {
-            if (Miosuke.Action.Hotkey.IsActive([VirtualKey.CONTROL], !P.Config.SearchHotkeyLoose))
+            if (Miosuke.UserActions.Hotkey.IsActive([VirtualKey.CONTROL], !P.Config.SearchHotkeyLoose))
             {
                 P.PriceChecker.GameItemCacheList.Clear();
             }

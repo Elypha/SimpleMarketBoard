@@ -69,7 +69,6 @@ public sealed class SimpleMarketBoardPlugin : IDalamudPlugin
         // plugin init
         P = this;
         // config init
-        MioConfig.Setup(MainConfigFileName: "main.json");
         MigrateConfig(MioConfig.MainConfigFile);
         Config = MioConfig.Init<SimpleMarketBoardConfig>();
 
@@ -272,7 +271,7 @@ public sealed class SimpleMarketBoardPlugin : IDalamudPlugin
     public void OnFrameUpdateWindow(IFramework framework)
     {
         if (!Config.WindowHotkeyEnabled) return;
-        if (!Miosuke.Action.Hotkey.IsActive(Config.WindowHotkey, true))
+        if (!Miosuke.UserActions.Hotkey.IsActive(Config.WindowHotkey, true))
         {
             windowHotkeyHandled = false;
             return;
@@ -297,7 +296,7 @@ public sealed class SimpleMarketBoardPlugin : IDalamudPlugin
     public void OnFrameUpdateSearch(IFramework framework)
     {
         if (!Config.SearchHotkeyEnabled) return;
-        if (!Miosuke.Action.Hotkey.IsActive(Config.SearchHotkey, !Config.SearchHotkeyLoose))
+        if (!Miosuke.UserActions.Hotkey.IsActive(Config.SearchHotkey, !Config.SearchHotkeyLoose))
         {
             searchHotkeyHandled = false;
             return;
