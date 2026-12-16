@@ -1,21 +1,26 @@
-using System.Net.Http.Json;
+using System.Net;
 using System.Net.Http;
+using System.Net.Http.Json;
 using System.Text.Json;
+using System.Threading;
 using SimpleMarketBoard.Assets;
-using SimpleMarketBoard.Modules;
-
 
 namespace SimpleMarketBoard.API;
 
-public class Universalis
+public sealed class Universalis : IDisposable
 {
+    private const string Host = "https://universalis.app";
+    private readonly HttpClient httpClient;
 
     public Universalis()
     {
+        var version = typeof(Universalis).Assembly.GetName().Version?.ToString() ?? "1.0";
         httpClient = new HttpClient
         {
-            Timeout = TimeSpan.FromSeconds(P.Config.RequestTimeout),
+            // timeout is per request via CTS so we keep one client
+            Timeout = Timeout.InfiniteTimeSpan,
         };
+        httpClient.DefaultRequestHeaders.UserAgent.ParseAdd($"SimpleMarketBoard/{version}");
     }
 
     public void Dispose()
@@ -23,72 +28,66 @@ public class Universalis
         httpClient.Dispose();
     }
 
-
-    // -------------------------------- http client --------------------------------
-    private const string Host = "https://universalis.app";
-    private HttpClient httpClient;
-
-    public void ReloadHttpClient()
+    public async Task<UniversalisResponse> GetDataAsync(
+        uint itemId,
+        string target,
+        bool hqOnly,
+        CancellationToken cancellationToken = default)
     {
-        httpClient = new HttpClient
-        {
-            Timeout = TimeSpan.FromSeconds(P.Config.RequestTimeout),
-        };
-        httpClient.DefaultRequestHeaders.Add("User-Agent", "SimpleMarketBoard/1.0 (Dalamud; FFXIV)");
-    }
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(TimeSpan.FromSeconds(Math.Max(1, P.Config.RequestTimeout)));
 
-
-    // -------------------------------- http methods --------------------------------
-    public async Task<UniversalisResponse> GetDataAsync(PriceChecker.GameItem gameItem)
-    {
-        return await GetData(gameItem);
-    }
-
-    public async Task<UniversalisResponse> GetData(PriceChecker.GameItem gameItem)
-    {
         try
         {
-            // build url
-            var _hq = P.Config.UniversalisHqOnly ? "&hq=1" : "";
-            var API_URL = new UriBuilder($"{Host}/api/v2/{gameItem.Target}/{gameItem.Id}?listings={P.Config.UniversalisListings}&entries={P.Config.UniversalisEntries}{_hq}").Uri.ToString();
+            var escapedTarget = Uri.EscapeDataString(target);
+            var hq = hqOnly ? "&hq=1" : "";
+            var url = $"{Host}/api/v2/{escapedTarget}/{itemId}?listings={P.Config.UniversalisListings}&entries={P.Config.UniversalisEntries}{hq}";
 
-            // get response
-            Service.Log.Info($"[Universalis] Fetch: {API_URL}");
-            var response = await httpClient.GetAsync(API_URL);
-            if (response.IsSuccessStatusCode == false)
+            Service.Log.Info($"[Universalis] Fetch: {url}");
+            using var response = await httpClient.GetAsync(url, timeoutCts.Token).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
             {
-                Service.Log.Warning($"[Universalis] HTTP request not successful: {response.StatusCode}");
-                return new UniversalisResponse { Status = UniversalisResponseStatus.ServerError };
+                Service.Log.Warning($"[Universalis] HTTP {(int)response.StatusCode} ({response.StatusCode}) for {itemId} [{target}]");
+                var status = response.StatusCode switch
+                {
+                    HttpStatusCode.BadRequest or HttpStatusCode.NotFound => UniversalisResponseStatus.InvalidRequest,
+                    HttpStatusCode.TooManyRequests => UniversalisResponseStatus.RateLimited,
+                    _ => UniversalisResponseStatus.ServerError,
+                };
+                return new UniversalisResponse
+                {
+                    Status = status,
+                    HttpStatus = response.StatusCode,
+                };
             }
 
-            // decode response
-            var data = await response.Content.ReadFromJsonAsync<MarketDataCurrent>();
+            var data = await response.Content.ReadFromJsonAsync<MarketDataCurrent>(cancellationToken: timeoutCts.Token).ConfigureAwait(false);
             if (data is null)
             {
-                Service.Log.Warning($"[Universalis] Parse JSON failed");
+                Service.Log.Warning($"[Universalis] Empty JSON payload for {itemId} [{target}]");
                 return new UniversalisResponse { Status = UniversalisResponseStatus.InvalidData };
             }
 
-            // update if there's world data
-            var worldUpdatedData = new Dictionary<string, long>();
+            var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            var worldUpdatedData = new List<(string World, long Hours)>();
             if (data.WorldUploadTimes.Count > 0)
             {
-                var worldUploadTimes = data.WorldUploadTimes.OrderByDescending(w => w.Value).ToList();
-                foreach (var i in worldUploadTimes ?? [])
+                foreach (var entry in data.WorldUploadTimes.OrderByDescending(w => w.Value))
                 {
-                    var worldRow = Data.WorldSheet.GetRow(uint.Parse(i.Key));
-                    // debug: if (worldRow is null) continue;
-                    var worldName = worldRow.Name.ToString();
-                    var hours = (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - i.Value) / 1000 / 3600;
-                    worldUpdatedData.Add(worldName, hours);
+                    if (!uint.TryParse(entry.Key, out var worldId)) continue;
+                    var worldRow = Data.WorldSheet.GetRowOrDefault(worldId);
+                    var worldName = worldRow?.Name.ToString() is { Length: > 0 } name ? name : entry.Key;
+                    var hours = Math.Max(0, (nowMs - entry.Value) / 1000 / 3600);
+                    worldUpdatedData.Add((worldName, hours));
                 }
             }
             else
             {
-                worldUpdatedData.Add(gameItem.Target, (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - data.LastUploadTime) / 1000 / 3600);
+                var hours = Math.Max(0, (nowMs - data.LastUploadTime) / 1000 / 3600);
+                worldUpdatedData.Add((target, hours));
             }
 
-            var universalisResponse = new UniversalisResponse
+            return new UniversalisResponse
             {
                 Status = UniversalisResponseStatus.Success,
                 ItemId = data.ItemId,
@@ -101,23 +100,45 @@ public class Universalis
                 Velocity = data.Velocity,
                 VelocityNq = data.VelocityNq,
                 VelocityHq = data.VelocityHq,
-                Listings = data.Listings,
-                Entries = data.Entries,
+                Listings = data.Listings ?? [],
+                Entries = data.Entries ?? [],
             };
-            Service.Log.Debug($"[Universalis] UniversalisResponse: {JsonSerializer.Serialize(universalisResponse)}");
-
-            return universalisResponse;
         }
-        catch (TaskCanceledException ex)
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            Service.Log.Warning($"[Universalis] HTTP request cancelled by user configured timeout");
-            Service.Log.Debug(ex.Message);
-            return new UniversalisResponse { Status = UniversalisResponseStatus.UserCancellation };
+            Service.Log.Warning($"[Universalis] Request timed out for {itemId} [{target}]");
+            return new UniversalisResponse { Status = UniversalisResponseStatus.Timeout };
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (JsonException ex)
+        {
+            Service.Log.Warning($"[Universalis] Parse JSON failed for {itemId} [{target}]: {ex.Message}");
+            return new UniversalisResponse
+            {
+                Status = UniversalisResponseStatus.InvalidData,
+                ErrorDetail = ex.Message,
+            };
+        }
+        catch (HttpRequestException ex)
+        {
+            Service.Log.Warning($"[Universalis] Network error for {itemId} [{target}]: {ex.Message}");
+            return new UniversalisResponse
+            {
+                Status = UniversalisResponseStatus.NetworkError,
+                ErrorDetail = ex.Message,
+            };
         }
         catch (Exception ex)
         {
-            Service.Log.Error(ex, $"[Universalis] Unknown error: {ex.Message}");
-            return new UniversalisResponse { Status = UniversalisResponseStatus.UnknownError };
+            Service.Log.Error(ex, $"[Universalis] Unknown error for {itemId} [{target}]");
+            return new UniversalisResponse
+            {
+                Status = UniversalisResponseStatus.UnknownError,
+                ErrorDetail = ex.Message,
+            };
         }
     }
 }
