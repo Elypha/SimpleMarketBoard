@@ -2,8 +2,12 @@ using System.Threading;
 
 namespace SimpleMarketBoard.Modules;
 
-public class HoveredItem
+public sealed class HoveredItem : IDisposable
 {
+    private CancellationTokenSource? delayCts;
+    private bool disposed;
+
+    public uint HoverItemId { get; private set; }
 
     public HoveredItem()
     {
@@ -12,71 +16,71 @@ public class HoveredItem
 
     public void Dispose()
     {
+        if (disposed) return;
+        disposed = true;
         Service.GameGui.HoveredItemChanged -= OnHoveredItemChanged;
+        CancelPending();
     }
 
-
-    // -------------------------------- hovered item --------------------------------
-    public ulong HoverItemId = 0;
-    public ulong SavedItemId = 0;
-    public ulong LastCheckItemId = 0;
-    public CancellationTokenSource? ItemCts;
-
-    private void OnHoveredItemChanged(object? sender, ulong thisItemId)
+    public void TriggerSearch(uint itemId, bool useHoverDelay)
     {
-        HoverItemId = thisItemId % 1000000;
+        CancelPending();
+        if (itemId == 0 || disposed) return;
 
-        // cancel existing request
-        if (ItemCts is not null && !ItemCts.IsCancellationRequested) ItemCts.Cancel();
-        // reset if not hovering
-        if (HoverItemId == 0) { SavedItemId = 0; return; }
-
-        if (P.Config.SearchHotkeyEnabled)
+        if (!useHoverDelay || P.Config.HoverDelayMs <= 0)
         {
-            SavedItemId = HoverItemId;
-        }
-        else
-        {
-            if (!P.Config.HoverBackgroundSearchEnabled && !P.MainWindow.IsOpen) return;
-            Service.Log.Debug($"Check {HoverItemId} {ItemCts?.IsCancellationRequested}");
-            CheckItem(HoverItemId);
-        }
-    }
-
-    public void CheckItem(ulong itemId)
-    {
-        // cancel existing request
-        if (ItemCts is not null && !ItemCts.IsCancellationRequested) ItemCts.Cancel();
-
-        ItemCts = new CancellationTokenSource();
-        CheckItemAsync(itemId, ItemCts.Token);
-    }
-
-    private async void CheckItemAsync(ulong itemId, CancellationToken token)
-    {
-        // wait for hover delay, raise TaskCanceledException if cancelled
-        try
-        {
-            await Task.Delay(P.Config.HoverDelayMs, token).ConfigureAwait(false);
-        }
-        catch (TaskCanceledException)
-        {
-            Service.Log.Debug($"Cancel {itemId} {SavedItemId}");
+            ExecuteSearch(itemId);
             return;
         }
 
-        // show window if needed before search
+        delayCts = new CancellationTokenSource();
+        _ = DelayedSearchAsync(itemId, P.Config.HoverDelayMs, delayCts.Token);
+    }
+
+    private void OnHoveredItemChanged(object? sender, ulong thisItemId)
+    {
+        HoverItemId = (uint)(thisItemId % 1000000);
+        CancelPending();
+
+        if (HoverItemId == 0) return;
+        if (P.Config.SearchHotkeyEnabled) return;
+        if (!P.Config.AllowSearchInBackground && !P.MainWindow.IsOpen) return;
+
+        TriggerSearch(HoverItemId, useHoverDelay: true);
+    }
+
+    private async Task DelayedSearchAsync(uint itemId, int delayMs, CancellationToken token)
+    {
+        try
+        {
+            await Task.Delay(delayMs, token).ConfigureAwait(false);
+            await Service.Framework.RunOnTick(() =>
+            {
+                if (token.IsCancellationRequested || disposed) return;
+                ExecuteSearch(itemId);
+            }, cancellationToken: token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private static void ExecuteSearch(uint itemId)
+    {
         if (P.Config.ShowWindowOnSearch && !P.MainWindow.IsOpen)
         {
             P.MainWindow.IsOpen = true;
+            P.MainWindow.UpdateWorld();
         }
 
-        // check new item
-        P.PriceChecker.DoCheckAsync(itemId);
-
-        // clean up
-        SavedItemId = 0;
-        LastCheckItemId = itemId;
+        P.PriceChecker.CheckItem(itemId);
     }
 
+    private void CancelPending()
+    {
+        if (delayCts is null) return;
+        delayCts.Cancel();
+        delayCts.Dispose();
+        delayCts = null;
+    }
 }
