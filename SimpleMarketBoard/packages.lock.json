@@ -14,10 +14,16 @@
         "resolved": "1.2.39",
         "contentHash": "fcFN01tDTIQqDuTwr1jUQK/geofiwjG5DycJQOnC72i1SsLAk1ELe+apBOuZ11UMQG8YKFZG1FgvjZPbqHyatg=="
       },
+      "Markdig": {
+        "type": "Transitive",
+        "resolved": "1.6.0",
+        "contentHash": "rJEpDfPM8wrfXUgkNejjg2bJN9bciy44uVyRwKUI+92CnSmbaLeJTLPYcCdvgM4RFsKrhs8d2H2hO78yZpMl3g=="
+      },
       "miosuke": {
         "type": "Project",
         "dependencies": {
-          "DalamudPackager": "[15.0.0, )"
+          "DalamudPackager": "[15.0.0, )",
+          "Markdig": "[1.6.0, )"
         }
       }
     }
