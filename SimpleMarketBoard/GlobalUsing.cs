@@ -1,5 +1,7 @@
 global using Dalamud.Interface.Windowing;
 global using Dalamud.Interface;
+global using Dalamud.Interface.Utility;
+global using Dalamud.Interface.Utility.Raii;
 global using Dalamud.Plugin;
 global using Dalamud.Bindings.ImGui;
 global using System.Collections.Generic;
