@@ -1,4 +1,5 @@
 using System.IO;
+using Dalamud;
 using Dalamud.Interface.GameFonts;
 using Dalamud.Interface.ManagedFontAtlas;
 using Dalamud.Interface.Style;
@@ -19,51 +20,142 @@ public static class Data
     {
         private const float ConfigBodySize = 17f;
 
+        private static readonly ushort[] ExtendedCjkGlyphRanges =
+        [
+            0x0020, 0x007E, // Basic Latin
+            0x00A0, 0x00FF, // Latin-1 Supplement
+            0x0100, 0x017F, // Latin Extended-A
+            0x0370, 0x03FF, // Greek and Coptic
+            0x0400, 0x04FF, // Cyrillic
+            0x2000, 0x206F, // General Punctuation
+            0x20A0, 0x20CF, // Currency Symbols
+            0x2100, 0x214F, // Letterlike Symbols
+            0x2150, 0x218F, // Number Forms
+            0x2190, 0x21FF, // Arrows
+            0x2200, 0x22FF, // Mathematical Operators
+            0x2500, 0x257F, // Box Drawing
+            0x25A0, 0x25FF, // Geometric Shapes
+            0x2600, 0x26FF, // Miscellaneous Symbols
+            0x3000, 0x303F, // CJK Symbols and Punctuation
+            0x3040, 0x309F, // Hiragana
+            0x30A0, 0x30FF, // Katakana
+            0x3130, 0x318F, // Hangul Compatibility Jamo
+            0x31F0, 0x31FF, // Katakana Phonetic Extensions
+            0x4E00, 0x9FFF, // CJK Unified Ideographs
+            0xAC00, 0xD7AF, // Hangul Syllables
+            0xFF00, 0xFFEF, // Halfwidth and Fullwidth Forms
+            0,
+        ];
+
         private float bodySize;
         private float titleSize;
+        private bool useExtendedCjk;
+        private IFontHandle? pendingBody;
+        private IFontHandle? pendingTitle;
 
         public IFontHandle Body { get; private set; }
         public IFontHandle Title { get; private set; }
         public IFontHandle ConfigBody { get; }
 
-        public UiFonts(float bodySize, float titleSize)
+        public UiFonts(float bodySize, float titleSize, bool useExtendedCjk = false)
         {
             this.bodySize = Math.Max(6f, bodySize);
             this.titleSize = Math.Max(6f, titleSize);
-            Body = CreateNotoSans(this.bodySize);
-            Title = CreateAxis(this.titleSize);
+            this.useExtendedCjk = useExtendedCjk;
+
+            using var _ = Service.PluginInterface.UiBuilder.FontAtlas.SuppressAutoRebuild();
+            Body = CreateBody(this.bodySize, this.useExtendedCjk);
+            Title = CreateTitle(this.titleSize, this.useExtendedCjk);
             ConfigBody = CreateNotoSans(ConfigBodySize);
         }
 
-        public void ApplySizes(float newBodySize, float newTitleSize)
+        public void Apply(float newBodySize, float newTitleSize, bool newUseExtendedCjk)
         {
+            PromoteReady();
             newBodySize = Math.Max(6f, newBodySize);
             newTitleSize = Math.Max(6f, newTitleSize);
+            var modeChanged = newUseExtendedCjk != useExtendedCjk;
+            var bodyChanged = modeChanged || MathF.Abs(newBodySize - bodySize) > 0.01f;
+            var titleChanged = modeChanged || MathF.Abs(newTitleSize - titleSize) > 0.01f;
+            if (!bodyChanged && !titleChanged) return;
 
-            if (MathF.Abs(newBodySize - bodySize) > 0.01f)
+            useExtendedCjk = newUseExtendedCjk;
+
+            // keep old handles live while the atlas rebuilds asynchronously
+            using var _ = Service.PluginInterface.UiBuilder.FontAtlas.SuppressAutoRebuild();
+            if (bodyChanged)
             {
-                Body.Dispose();
+                pendingBody?.Dispose();
                 bodySize = newBodySize;
-                Body = CreateNotoSans(bodySize);
+                pendingBody = CreateBody(bodySize, useExtendedCjk);
             }
 
-            if (MathF.Abs(newTitleSize - titleSize) > 0.01f)
+            if (titleChanged)
+            {
+                pendingTitle?.Dispose();
+                titleSize = newTitleSize;
+                pendingTitle = CreateTitle(titleSize, useExtendedCjk);
+            }
+        }
+
+        public void PromoteReady()
+        {
+            if (pendingBody is null && pendingTitle is null) return;
+            if (pendingBody is { Available: false } || pendingTitle is { Available: false }) return;
+
+            if (pendingBody is not null)
+            {
+                Body.Dispose();
+                Body = pendingBody;
+                pendingBody = null;
+            }
+
+            if (pendingTitle is not null)
             {
                 Title.Dispose();
-                titleSize = newTitleSize;
-                Title = CreateAxis(titleSize);
+                Title = pendingTitle;
+                pendingTitle = null;
             }
         }
 
         public void Dispose()
         {
+            pendingBody?.Dispose();
+            pendingTitle?.Dispose();
             Body.Dispose();
             Title.Dispose();
             ConfigBody.Dispose();
         }
 
+        private static IFontHandle CreateBody(float size, bool extendedCjk) =>
+            extendedCjk ? CreateExtendedCjk(size) : CreateNotoSans(size);
+
+        private static IFontHandle CreateTitle(float size, bool extendedCjk) =>
+            extendedCjk ? CreateExtendedCjk(size) : CreateAxis(size);
+
         private static IFontHandle CreateAxis(float size) =>
             Service.PluginInterface.UiBuilder.FontAtlas.NewGameFontHandle(new GameFontStyle(GameFontFamily.Axis, size));
+
+        private static unsafe IFontHandle CreateExtendedCjk(float size) =>
+            Service.PluginInterface.UiBuilder.FontAtlas.NewDelegateFontHandle(toolkit =>
+            {
+                toolkit.OnPreBuild(preBuild =>
+                {
+                    var font = preBuild.AddDalamudAssetFont(DalamudAsset.NotoSansCjkRegular, new SafeFontConfig
+                    {
+                        SizePx = size,
+                        PixelSnapH = true,
+                        GlyphRanges = ExtendedCjkGlyphRanges,
+                    });
+                    preBuild.AddGameSymbol(new SafeFontConfig { SizePx = size, MergeFont = font });
+                    preBuild.Font = font;
+                    preBuild.RegisterPostBuild(() =>
+                    {
+                        // a korean item name has a RLM (U+200F), skip drawing a box for it
+                        font.AddGlyph(null, '\u200F', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+                    });
+                });
+            });
 
         private static IFontHandle CreateNotoSans(float size) =>
             Service.PluginInterface.UiBuilder.FontAtlas.NewDelegateFontHandle(toolkit =>

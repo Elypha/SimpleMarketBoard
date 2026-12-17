@@ -232,6 +232,74 @@ public sealed class ConfigWindow : Window, IDisposable
                     "Jump between the top (newest) and bottom (oldest) of the world updated list while the main window is open.");
             }
         }
+
+        ImGui.Spacing();
+        ImGui.TextColored(Ui.ColourCyan, "Language");
+        using (var table = layout.BeginTable("general_language"))
+        {
+            if (table)
+            {
+                layout.BeginRow("Item names", Ui.ColourWhiteDim);
+                var modified = !string.Equals(cfg.ItemNameLanguage, def.ItemNameLanguage, StringComparison.Ordinal);
+                var nextLanguage = cfg.ItemNameLanguage;
+                var changed = false;
+
+                ImGui.SetNextItemWidth(180f);
+                using (SettingsControls.PushManagedControlBackground())
+                using (ImRaii.PushColor(ImGuiCol.Border, SettingsControls.ModifiedInputBorderColour, modified))
+                using (ImRaii.PushStyle(ImGuiStyleVar.FrameBorderSize, 1f, modified))
+                using (var combo = ImRaii.Combo("##item_name_lang", ItemNameLocaliser.DisplayName(cfg.ItemNameLanguage)))
+                {
+                    if (combo)
+                    {
+                        foreach (var (code, label) in ItemNameLocaliser.SupportedLanguages)
+                        {
+                            if (ImGui.Selectable(label, string.Equals(code, cfg.ItemNameLanguage, StringComparison.Ordinal)))
+                            {
+                                nextLanguage = code;
+                                changed = true;
+                            }
+                        }
+                    }
+                }
+
+                if (modified && ImGui.IsItemHovered())
+                {
+                    ImGui.SetTooltip("Default: Off");
+                }
+
+                using (var popup = ImRaii.ContextPopupItem("##item_name_lang_reset"))
+                {
+                    if (popup)
+                    {
+                        using (ImRaii.Disabled(!modified))
+                        {
+                            if (ImGui.MenuItem("Reset to default"))
+                            {
+                                nextLanguage = def.ItemNameLanguage;
+                                changed = true;
+                            }
+                        }
+                    }
+                }
+
+                if (changed && !string.Equals(nextLanguage, cfg.ItemNameLanguage, StringComparison.Ordinal))
+                {
+                    cfg.ItemNameLanguage = nextLanguage;
+                    cfg.Save();
+                    P.ItemNameLocaliser.SetLanguage(cfg.ItemNameLanguage);
+                    P.Fonts.Apply(cfg.BodyFontSize, cfg.TitleFontSize, P.ItemNameLocaliser.IsEnabled);
+                }
+
+                Help("Replace item names in the title and search history via BilingualTooltips. Hover to see the original name. Picking a language may open BilingualTooltips' Resources tab if its resource package is missing or outdated.");
+
+                if (P.ItemNameLocaliser.IsEnabled)
+                {
+                    using var statusColour = ImRaii.PushColor(ImGuiCol.Text, P.ItemNameLocaliser.IsReady ? Ui.ColourWhite3 : Ui.ColourHq);
+                    ImGui.TextWrapped($"Status: {P.ItemNameLocaliser.StatusText}");
+                }
+            }
+        }
     }
 
     private void DrawMarketsTab()
@@ -555,7 +623,7 @@ public sealed class ConfigWindow : Window, IDisposable
                     bodyFontSizeInput = Math.Max(6f, bodyFontSizeInput);
                     cfg.BodyFontSize = bodyFontSizeInput;
                     cfg.Save();
-                    P.Fonts.ApplySizes(cfg.BodyFontSize, cfg.TitleFontSize);
+                    P.Fonts.Apply(cfg.BodyFontSize, cfg.TitleFontSize, P.ItemNameLocaliser.IsEnabled);
                 }
 
                 Help("Main window only. Press Enter or click outside to apply.");
@@ -566,7 +634,7 @@ public sealed class ConfigWindow : Window, IDisposable
                     titleFontSizeInput = Math.Max(6f, titleFontSizeInput);
                     cfg.TitleFontSize = titleFontSizeInput;
                     cfg.Save();
-                    P.Fonts.ApplySizes(cfg.BodyFontSize, cfg.TitleFontSize);
+                    P.Fonts.Apply(cfg.BodyFontSize, cfg.TitleFontSize, P.ItemNameLocaliser.IsEnabled);
                 }
 
                 Help("Main window item title. Press Enter or click outside to apply.");

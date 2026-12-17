@@ -35,6 +35,9 @@ public class SimpleMarketBoardConfig : IMioConfig
     public bool WorldUpdatedScrollHotkeyEnabled = false;
     public VirtualKey[] WorldUpdatedScrollHotkey = [];
 
+    // language
+    public string ItemNameLanguage = "";
+
     // markets
     public TargetScope DefaultTargetScope = TargetScope.Region;
     public string TargetOverride = "";
@@ -92,6 +95,7 @@ public class SimpleMarketBoardConfig : IMioConfig
 
         TargetOverride = (TargetOverride ?? "").Trim();
         OverrideWorld = (OverrideWorld ?? "").Trim();
+        ItemNameLanguage = ItemNameLocaliser.NormaliseLanguage(ItemNameLanguage);
         CustomTheme ??= "";
         FavouriteTargets ??= [];
         SearchHotkey ??= [];

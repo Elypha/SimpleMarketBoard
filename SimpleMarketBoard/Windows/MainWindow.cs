@@ -51,6 +51,7 @@ public sealed class MainWindow : Window, IDisposable
         }
 
         // keep bundled font even without theme for cjk/symbol coverage
+        P.Fonts.PromoteReady();
         P.Fonts.Body.Push();
     }
 
@@ -245,10 +246,24 @@ public sealed class MainWindow : Window, IDisposable
 
     private static void DrawItemTitle(PriceChecker.CurrentViewState view, out float titleHeight)
     {
+        string? originalName = null;
         using (P.Fonts.Title.Push())
         {
             titleHeight = ImGui.GetTextLineHeight();
-            ImGui.TextUnformatted(view.HasItem ? view.Name : "(/ω＼)");
+            if (view.HasItem)
+            {
+                P.ItemNameLocaliser.TryGet(view.ItemId, view.Name, out var displayName, out originalName);
+                ImGui.TextUnformatted(displayName);
+            }
+            else
+            {
+                ImGui.TextUnformatted("(/ω＼)");
+            }
+        }
+
+        if (originalName is not null && ImGui.IsItemHovered())
+        {
+            ImGui.SetTooltip(originalName);
         }
 
         if (view.IsLoading || P.PriceChecker.IsAnyLoading)
@@ -769,9 +784,15 @@ public sealed class MainWindow : Window, IDisposable
         foreach (var entry in P.PriceChecker.History)
         {
             var isSelected = view.HasItem && view.ItemId == entry.ItemId;
-            if (ImGui.Selectable($"{entry.Name}##hist_{entry.ItemId}", isSelected))
+            P.ItemNameLocaliser.TryGet(entry.ItemId, entry.Name, out var displayName, out var originalName);
+            if (ImGui.Selectable($"{displayName}##hist_{entry.ItemId}", isSelected))
             {
                 P.PriceChecker.OpenHistory(entry.ItemId);
+            }
+
+            if (originalName is not null && ImGui.IsItemHovered())
+            {
+                ImGui.SetTooltip(originalName);
             }
         }
     }

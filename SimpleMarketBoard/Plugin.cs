@@ -36,6 +36,7 @@ public sealed class SimpleMarketBoardPlugin : IDalamudPlugin
     public Data.UiFonts Fonts { get; }
 
     public HoveredItem HoveredItem { get; }
+    public ItemNameLocaliser ItemNameLocaliser { get; }
     public PriceChecker PriceChecker { get; }
     public Universalis Universalis { get; }
 
@@ -66,7 +67,7 @@ public sealed class SimpleMarketBoardPlugin : IDalamudPlugin
         Config.FavouriteTargets = MarketTargets.NormaliseFavourites(Config.FavouriteTargets);
 
         LoadTheme();
-        Fonts = new Data.UiFonts(Config.BodyFontSize, Config.TitleFontSize);
+        Fonts = new Data.UiFonts(Config.BodyFontSize, Config.TitleFontSize, !string.IsNullOrEmpty(Config.ItemNameLanguage));
 
         var helpMessage = "main command entry:\n"
             + "└ /smb → open the main window (market data table).\n"
@@ -76,6 +77,7 @@ public sealed class SimpleMarketBoardPlugin : IDalamudPlugin
 
         Universalis = new Universalis();
         HoveredItem = new HoveredItem();
+        ItemNameLocaliser = new ItemNameLocaliser(pluginInterface, Config.ItemNameLanguage);
         PriceChecker = new PriceChecker();
 
         ConfigWindow = new ConfigWindow();
@@ -106,6 +108,7 @@ public sealed class SimpleMarketBoardPlugin : IDalamudPlugin
         Service.Commands.RemoveHandler(CommandMainAlt);
 
         HoveredItem.Dispose();
+        ItemNameLocaliser.Dispose();
         PriceChecker.Dispose();
         Universalis.Dispose();
         ConfigWindow.Dispose();
