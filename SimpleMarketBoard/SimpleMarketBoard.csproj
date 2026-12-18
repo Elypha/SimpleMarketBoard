@@ -35,7 +35,10 @@
   </ProjectExtensions>
 
   <ItemGroup>
-    <!-- <PackageReference Include="System.Net.Http" Version="4.3.4" /> -->
     <ProjectReference Include="..\Miosuke\Miosuke\Miosuke.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\GUIDE.md" WithCulture="false" LogicalName="SimpleMarketBoard.GUIDE.md" />
   </ItemGroup>
 </Project>

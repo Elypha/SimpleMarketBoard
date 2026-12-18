@@ -13,6 +13,7 @@ using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using Miosuke.Configuration;
 using Miosuke.Messages;
+using Miosuke.UiHelper;
 using Miosuke.UserActions;
 using SimpleMarketBoard.API;
 using SimpleMarketBoard.Assets;
@@ -39,8 +40,10 @@ public sealed class SimpleMarketBoardPlugin : IDalamudPlugin
     public ItemNameLocaliser ItemNameLocaliser { get; }
     public PriceChecker PriceChecker { get; }
     public Universalis Universalis { get; }
+    public PluginChangelog Changelog { get; }
 
     public ConfigWindow ConfigWindow { get; }
+    public HelpWindow HelpWindow { get; }
     public MainWindow MainWindow { get; }
     public WindowSystem WindowSystem = new("SimpleMarketBoard");
 
@@ -71,7 +74,9 @@ public sealed class SimpleMarketBoardPlugin : IDalamudPlugin
 
         var helpMessage = "main command entry:\n"
             + "└ /smb → open the main window (market data table).\n"
-            + "└ /smb c|config → open the configuration window.";
+            + "└ /smb c|config → open the configuration window.\n"
+            + "└ /smb help → open the help guide.\n"
+            + "└ /smb changelog → open the changelog.";
         Service.Commands.AddHandler(CommandMain, new CommandInfo(OnCommandMain) { HelpMessage = helpMessage });
         Service.Commands.AddHandler(CommandMainAlt, new CommandInfo(OnCommandMain) { HelpMessage = "[ SAME AS ] → /smb" });
 
@@ -79,10 +84,17 @@ public sealed class SimpleMarketBoardPlugin : IDalamudPlugin
         HoveredItem = new HoveredItem();
         ItemNameLocaliser = new ItemNameLocaliser(pluginInterface, Config.ItemNameLanguage);
         PriceChecker = new PriceChecker();
+        Changelog = new PluginChangelog(
+            ReadEmbeddedResource("SimpleMarketBoard.CHANGELOG.md"),
+            new Version(1, 12, 0, 0),
+            chatLinkCommandId: 2,
+            onOpenChangelog: () => HelpWindow?.OpenChangelog());
 
         ConfigWindow = new ConfigWindow();
+        HelpWindow = CreateHelpWindow();
         MainWindow = new MainWindow();
         WindowSystem.AddWindow(ConfigWindow);
+        WindowSystem.AddWindow(HelpWindow);
         WindowSystem.AddWindow(MainWindow);
         MainWindow.UpdateWorld();
 
@@ -107,11 +119,13 @@ public sealed class SimpleMarketBoardPlugin : IDalamudPlugin
         Service.Commands.RemoveHandler(CommandMain);
         Service.Commands.RemoveHandler(CommandMainAlt);
 
+        Changelog.Dispose();
         HoveredItem.Dispose();
         ItemNameLocaliser.Dispose();
         PriceChecker.Dispose();
         Universalis.Dispose();
         ConfigWindow.Dispose();
+        HelpWindow.Dispose();
         MainWindow.Dispose();
         Fonts.Dispose();
 
@@ -144,6 +158,81 @@ public sealed class SimpleMarketBoardPlugin : IDalamudPlugin
     public void DrawMainUI() => MainWindow.Toggle();
     public void DrawConfigUI() => ConfigWindow.Toggle();
 
+    public IDisposable? PushTheme()
+    {
+        if (!Config.EnableTheme) return null;
+
+        var theme = PluginTheme;
+        theme.Push();
+        return new ThemeScope(theme);
+    }
+
+    private sealed class ThemeScope(StyleModel theme) : IDisposable
+    {
+        public void Dispose() => theme.Pop();
+    }
+
+    private static string ReadEmbeddedResource(string name)
+    {
+        using var reader = new StreamReader(typeof(SimpleMarketBoardPlugin).Assembly.GetManifestResourceStream(name)!);
+        return reader.ReadToEnd();
+    }
+
+    private static readonly HelpInterfaceCuesText InterfaceCuesText = new(
+        ModifiedDescription: "A light blue outline means you've changed a setting from its default. RClick it to reset.");
+
+    private static readonly HelpCommand[] GuideCommands =
+    [
+        new("/smb, /mb", "Toggle the main window"),
+        new("/smb c, /smb config", "Toggle settings"),
+        new("/smb help", "Open this guide"),
+        new("/smb changelog", "Open the changelog"),
+    ];
+
+    private static readonly string[] SupportIntro =
+    [
+        "Feedback and bug reports are welcome.",
+    ];
+
+    private static readonly HelpSupportLink[] SupportLinks =
+    [
+        new(
+            "Discord",
+            "https://discord.com/invite/holdshift",
+            "The official Dalamud Discord server. Use plugin-help-forum > Simple Market Board, or PM @elypha."),
+        new(
+            "GitHub Issues",
+            "https://github.com/Elypha/SimpleMarketBoard/issues",
+            "Report a bug, request a feature, or check existing issues."),
+    ];
+
+    private HelpWindow CreateHelpWindow()
+    {
+        var guide = new GuideView(ReadEmbeddedResource("SimpleMarketBoard.GUIDE.md"));
+        guide.AddSection("Commands and shortcuts", () => HelpWindow.DrawCommandsSection(
+            GuideCommands,
+            "Configure hotkeys under General. They stay out of the way when typing in game chat or other plugins.",
+            [
+                new HelpShortcut("Search", Config.SearchHotkeyEnabled, Config.SearchHotkey),
+                new HelpShortcut("Window", Config.WindowHotkeyEnabled, Config.WindowHotkey),
+                new HelpShortcut("World updated scroll", Config.WorldUpdatedScrollHotkeyEnabled, Config.WorldUpdatedScrollHotkey),
+            ]));
+        guide.AddSection("Interface cues", () => HelpWindow.DrawInterfaceCuesSection(InterfaceCuesText));
+
+        return new HelpWindow(
+            "SimpleMarketBoard Help",
+            Fonts.ConfigBody,
+            [new HelpGuide("en", "English", guide)],
+            Changelog,
+            onOpenConfig: () =>
+            {
+                ConfigWindow.IsOpen = true;
+                ConfigWindow.BringToFront();
+            },
+            drawSupport: () => HelpWindow.DrawSupportSection(SupportIntro, SupportLinks),
+            pushTheme: PushTheme);
+    }
+
     private void OnPluginPayload(uint id, SeString text)
     {
         if (string.Equals(text.TextValue.Trim(), $"[{NameShort}]", StringComparison.OrdinalIgnoreCase))
@@ -154,13 +243,25 @@ public sealed class SimpleMarketBoardPlugin : IDalamudPlugin
 
     private void OnCommandMain(string command, string args)
     {
-        if (args is "c" or "config")
+        switch (args.Trim())
         {
-            ConfigWindow.Toggle();
-        }
-        else
-        {
-            MainWindow.Toggle();
+            case "c" or "config":
+                ConfigWindow.Toggle();
+                break;
+            case "help":
+                HelpWindow.OpenGuide();
+                break;
+            case "changelog":
+                HelpWindow.OpenChangelog();
+                break;
+#if DEBUG
+            case "changelog preview":
+                Changelog.PreviewAnnouncement();
+                break;
+#endif
+            default:
+                MainWindow.Toggle();
+                break;
         }
     }
 
@@ -169,6 +270,7 @@ public sealed class SimpleMarketBoardPlugin : IDalamudPlugin
 
     private void OnFrameworkUpdate(IFramework framework)
     {
+        Changelog.TryAnnounce();
         var editingHotkey = ConfigWindow.IsEditingHotkey;
 
         windowShortcut.Update(

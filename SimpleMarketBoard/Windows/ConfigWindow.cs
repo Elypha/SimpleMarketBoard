@@ -108,10 +108,7 @@ public sealed class ConfigWindow : Window, IDisposable
             if (tab) DrawUiTab();
         }
 
-        using (var tab = ImRaii.TabItem("Help"))
-        {
-            if (tab) DrawHelpTab();
-        }
+        HelpWindow.DrawTabButton(P.Changelog.HasUnread, P.HelpWindow.OpenGuide);
     }
 
     private void DrawGeneralTab()
@@ -700,35 +697,6 @@ public sealed class ConfigWindow : Window, IDisposable
         ImGui.Spacing();
         using var hintColour = ImRaii.PushColor(ImGuiCol.Text, Ui.ColourWhite3);
         ImGui.TextWrapped("Drag column borders in the main window to resize them (saved by ImGui). RClick a changed field to reset it to default.");
-    }
-
-    private static void DrawHelpTab()
-    {
-        ImGui.TextUnformatted("Questions or bug reports:");
-        ImGui.Spacing();
-
-        ImGui.TextUnformatted("Discord (Official Dalamud Server):");
-        ImGui.SameLine();
-        Ui.TextUrlWithInlineActionButtons("https://discord.com/invite/holdshift");
-        ImGui.Indent();
-        ImGui.TextUnformatted("plugin-help-forum > Simple Market Board");
-        ImGui.Unindent();
-
-        ImGui.Spacing();
-        ImGui.TextUnformatted("GitHub Issues:");
-        ImGui.Indent();
-        Ui.TextUrlWithInlineActionButtons("https://github.com/Elypha/SimpleMarketBoard/issues");
-        ImGui.Unindent();
-
-        ImGui.Spacing();
-        ImGui.Separator();
-        ImGui.TextColored(Ui.ColourCyan, "Quick reference");
-        ImGui.BulletText("Item icon: LClick to copy name, Ctrl+LClick to search from clipboard (name or ID).");
-        ImGui.BulletText("HQ button: LClick for local HQ filter (orange), Ctrl+LClick for HQ-only request (blue).");
-        ImGui.BulletText("Target menu: LClick a region or DC to pick it, hover to see worlds, RClick to favourite.");
-        ImGui.BulletText("Reset button: reset to default scope.");
-        ImGui.BulletText("Search history: LClick an item to open its last result without fetching again.");
-        ImGui.BulletText("Bin button: LClick to remove the current item from search history, Ctrl+LClick to clear search history and cache.");
     }
 
     private void DrawShortcutRow(

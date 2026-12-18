@@ -1,10 +1,10 @@
 using System.IO;
-using Dalamud;
 using Dalamud.Interface.GameFonts;
 using Dalamud.Interface.ManagedFontAtlas;
 using Dalamud.Interface.Style;
 using Lumina.Excel;
 using Lumina.Excel.Sheets;
+using Miosuke.UiHelper;
 
 namespace SimpleMarketBoard.Assets;
 
@@ -19,33 +19,6 @@ public static class Data
     public sealed class UiFonts : IDisposable
     {
         private const float ConfigBodySize = 17f;
-
-        private static readonly ushort[] ExtendedCjkGlyphRanges =
-        [
-            0x0020, 0x007E, // Basic Latin
-            0x00A0, 0x00FF, // Latin-1 Supplement
-            0x0100, 0x017F, // Latin Extended-A
-            0x0370, 0x03FF, // Greek and Coptic
-            0x0400, 0x04FF, // Cyrillic
-            0x2000, 0x206F, // General Punctuation
-            0x20A0, 0x20CF, // Currency Symbols
-            0x2100, 0x214F, // Letterlike Symbols
-            0x2150, 0x218F, // Number Forms
-            0x2190, 0x21FF, // Arrows
-            0x2200, 0x22FF, // Mathematical Operators
-            0x2500, 0x257F, // Box Drawing
-            0x25A0, 0x25FF, // Geometric Shapes
-            0x2600, 0x26FF, // Miscellaneous Symbols
-            0x3000, 0x303F, // CJK Symbols and Punctuation
-            0x3040, 0x309F, // Hiragana
-            0x30A0, 0x30FF, // Katakana
-            0x3130, 0x318F, // Hangul Compatibility Jamo
-            0x31F0, 0x31FF, // Katakana Phonetic Extensions
-            0x4E00, 0x9FFF, // CJK Unified Ideographs
-            0xAC00, 0xD7AF, // Hangul Syllables
-            0xFF00, 0xFFEF, // Halfwidth and Fullwidth Forms
-            0,
-        ];
 
         private float bodySize;
         private float titleSize;
@@ -66,7 +39,7 @@ public static class Data
             using var _ = Service.PluginInterface.UiBuilder.FontAtlas.SuppressAutoRebuild();
             Body = CreateBody(this.bodySize, this.useExtendedCjk);
             Title = CreateTitle(this.titleSize, this.useExtendedCjk);
-            ConfigBody = CreateNotoSans(ConfigBodySize);
+            ConfigBody = CreateNotoSans(ConfigBodySize, HelpWindow.RequiredIcons);
         }
 
         public void Apply(float newBodySize, float newTitleSize, bool newUseExtendedCjk)
@@ -128,37 +101,18 @@ public static class Data
         }
 
         private static IFontHandle CreateBody(float size, bool extendedCjk) =>
-            extendedCjk ? CreateExtendedCjk(size) : CreateNotoSans(size);
+            extendedCjk ? Fonts.CreateNotoSansCjk(size) : CreateNotoSans(size);
 
         private static IFontHandle CreateTitle(float size, bool extendedCjk) =>
-            extendedCjk ? CreateExtendedCjk(size) : CreateAxis(size);
+            extendedCjk ? Fonts.CreateNotoSansCjk(size) : CreateAxis(size);
 
         private static IFontHandle CreateAxis(float size) =>
             Service.PluginInterface.UiBuilder.FontAtlas.NewGameFontHandle(new GameFontStyle(GameFontFamily.Axis, size));
 
-        private static unsafe IFontHandle CreateExtendedCjk(float size) =>
-            Service.PluginInterface.UiBuilder.FontAtlas.NewDelegateFontHandle(toolkit =>
-            {
-                toolkit.OnPreBuild(preBuild =>
-                {
-                    var font = preBuild.AddDalamudAssetFont(DalamudAsset.NotoSansCjkRegular, new SafeFontConfig
-                    {
-                        SizePx = size,
-                        PixelSnapH = true,
-                        GlyphRanges = ExtendedCjkGlyphRanges,
-                    });
-                    preBuild.AddGameSymbol(new SafeFontConfig { SizePx = size, MergeFont = font });
-                    preBuild.Font = font;
-                    preBuild.RegisterPostBuild(() =>
-                    {
-                        // a korean item name has a RLM (U+200F), skip drawing a box for it
-                        font.AddGlyph(null, '\u200F', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-                    });
-                });
-            });
-
-        private static IFontHandle CreateNotoSans(float size) =>
-            Service.PluginInterface.UiBuilder.FontAtlas.NewDelegateFontHandle(toolkit =>
+        private static IFontHandle CreateNotoSans(float size, ReadOnlySpan<char> icons = default)
+        {
+            var iconCopy = icons.IsEmpty ? null : icons.ToArray();
+            return Service.PluginInterface.UiBuilder.FontAtlas.NewDelegateFontHandle(toolkit =>
             {
                 toolkit.OnPreBuild(preBuild =>
                 {
@@ -168,8 +122,11 @@ public static class Data
                     var fontPath = File.Exists(fontJpPath) ? fontJpPath
                         : File.Exists(fontScPath) ? fontScPath
                         : Path.Combine(assetDir, "NotoSans-Medium.otf");
-                    preBuild.AddFontFromFile(fontPath, new() { SizePx = size });
+                    var font = preBuild.AddFontFromFile(fontPath, new() { SizePx = size });
+                    if (iconCopy is not null) Fonts.AddIcons(preBuild, font, size, iconCopy);
+                    preBuild.Font = font;
                 });
             });
+        }
     }
 }
