@@ -39,6 +39,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="..\CHANGELOG.md" LogicalName="SimpleMarketBoard.CHANGELOG.md" />
     <EmbeddedResource Include="..\GUIDE.md" WithCulture="false" LogicalName="SimpleMarketBoard.GUIDE.md" />
   </ItemGroup>
 </Project>
